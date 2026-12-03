@@ -3,8 +3,8 @@ id: com.epicgames.launcher
 runtime: org.gnome.Platform
 runtime-version: '51'
 sdk: org.gnome.Sdk
-# a wrapper that runs Windows games through umu (see umu/), then the
-# launcher itself (/app/bin/egl-bin)
+# a wrapper (epic-games-launcher.sh, see the umu module) that runs Windows
+# games through umu, then the launcher itself (/app/bin/egl-bin)
 command: EpicGamesLauncher
 
 add-extensions:
@@ -109,10 +109,11 @@ modules:
 
   # Runs the launcher's Windows games through umu-run with UMU-Proton instead
   # of its pinned GE-Proton: GAMEID=umu-<Epic app id>, STORE=egs, the game's
-  # existing prefix, PROTONPATH passed to umu as given. The launcher calls
-  # <runtime>/proton for every game; umu-proton-hook puts umu-proton-shim in
-  # its place, and a stub runtime where the launcher would download its
-  # GE-Proton. Same implementation as the egl-umu Fedora RPM.
+  # existing prefix. The launcher calls <runtime>/proton for every game;
+  # umu-proton-hook puts umu-proton-shim in its place, and a stub runtime
+  # where the launcher would download its GE-Proton. The scripts are the
+  # egl-umu Fedora RPM's (rpm/ in the egl-umu repository); the wrapper,
+  # epic-games-launcher.sh, is this package's own.
   - name: umu
     buildsystem: simple
 
@@ -125,15 +126,20 @@ modules:
           repo: Open-Wine-Components/umu-launcher
           tag-pattern: ^([0-9.]+)$
           asset-name: umu-launcher-${version}-zipapp.tar
-      - type: dir
-        path: umu
-        dest: umu-scripts
+      - type: git
+        url: https://github.com/Open-Wine-Components/egl-umu.git
+        commit: 98a8fba298911915b7e98cb45018c41d1836603e
+        dest: egl-umu
+      - type: file
+        path: epic-games-launcher.sh
 
     build-commands:
       - set -e
       # Proton build umu uses unless EGL_PROTON_PIN or PROTONPATH say
-      # otherwise; downloaded into compatibilitytools.d when missing
-      - echo UMU-Proton-11.0-2e > default-pin
+      # otherwise, downloaded when missing: the RPM's default
+      - sed -n 's/^%global protonpin[[:space:]]*//p' egl-umu/rpm/epic-games-launcher.spec
+        > default-pin
+      - grep -qE '^(UMU-Proton-|GE-Proton)[0-9A-Za-z.-]+$' default-pin
 
       # the umu-launcher zipapp; the hook installs it for each user
       - mkdir zipapp
@@ -142,8 +148,8 @@ modules:
       - ln -s umu-run /app/share/epic-games-launcher/zipapp/umu_run.py
 
       - for f in umu-proton-shim umu-proton-hook umu-proton-fetch; do install -Dm755
-        umu-scripts/$f /app/libexec/epic-games-launcher/$f; done
-      - install -Dm755 umu-scripts/epic-games-launcher.sh /app/bin/EpicGamesLauncher
+        egl-umu/rpm/$f /app/libexec/epic-games-launcher/$f; done
+      - install -Dm755 epic-games-launcher.sh /app/bin/EpicGamesLauncher
       - sed -i -e 's|/usr/libexec/epic-games-launcher|/app/libexec/epic-games-launcher|g'
         -e 's|/usr/share/epic-games-launcher|/app/share/epic-games-launcher|g' -e "s|@EGL_DEFAULT_PIN@|$(cat
         default-pin)|g" /app/libexec/epic-games-launcher/* /app/bin/EpicGamesLauncher
